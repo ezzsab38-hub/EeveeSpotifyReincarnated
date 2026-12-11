@@ -29,7 +29,8 @@ env:
 
 jobs:
   inject:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -44,18 +45,25 @@ jobs:
       - uses: levibostian/action-hide-sensitive-inputs@v1
 
       - name: Download IPA
+        shell: bash
         run: |
-          wget "${{ inputs.ipa_url }}" --no-verbose -O ${{ github.workspace }}/spotify.ipa
+          set -euo pipefail
+          wget --tries=5 --timeout=30 --waitretry=5 "${{ inputs.ipa_url }}" --no-verbose \
+            -O "${{ github.workspace }}/spotify.ipa"
           file_type=$(file --mime-type -b ${{ github.workspace }}/spotify.ipa)
           if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
             echo "::error::Not a valid IPA: $file_type"; exit 1
           fi
 
       - name: Download .deb
+        shell: bash
         run: |
-          wget "${{ inputs.tweak_url }}" --no-verbose -O ${{ github.workspace }}/eevee.deb
+          set -euo pipefail
+          wget --tries=5 --timeout=30 --waitretry=5 "${{ inputs.tweak_url }}" --no-verbose \
+            -O "${{ github.workspace }}/eevee.deb"
           file_type=$(file --mime-type -b ${{ github.workspace }}/eevee.deb)
-          if [[ "$file_type" != "application/vnd.debian.binary-package" ]]; then
+          if [[ "$file_type" != "application/vnd.debian.binary-package" && "$file_type" != "application/octet-stream" ]] &&
+             ! dpkg-deb --info "${{ github.workspace }}/eevee.deb" >/dev/null 2>&1; then
             echo "::error::Not a valid .deb: $file_type"; exit 1
           fi
 
@@ -67,7 +75,9 @@ jobs:
           submodules: recursive
 
       - name: Install build tools
+        shell: bash
         run: |
+          set -euo pipefail
           brew install make dpkg ldid wget
           echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
           python3 -m pip install --upgrade --break-system-packages \
@@ -77,6 +87,7 @@ jobs:
           sudo curl -fsSL "https://github.com/asdfzxcvbn/ipapatch/releases/latest/download/ipapatch.${SUFFIX}" \
               -o /usr/local/bin/ipapatch
           sudo chmod +x /usr/local/bin/ipapatch
+          ipapatch --help >/dev/null
 
       - name: Build zxPluginsInject.dylib
         run: |
@@ -137,12 +148,15 @@ jobs:
           rm -rf Payload
 
       - name: Create Patched Duplicate & LC-inject zxPluginsInject
+        shell: bash
         run: |
+          set -euo pipefail
           PATCHED_OUT="${OUT_IPA%.ipa}-patched.ipa"
           cp "$OUT_IPA" "$PATCHED_OUT"
           ipapatch --input "$PATCHED_OUT" --inplace --noconfirm \
                    --dylib packages/zxPluginsInject.dylib
-          echo "PATCHED_IPA=$PATCHED_OUT" >> $GITHUB_ENV
+          test -s "$PATCHED_OUT"
+          echo "PATCHED_OUT=$PATCHED_OUT" >> "$GITHUB_ENV"
 
       - name: Stage alternate app icons
         run: |
