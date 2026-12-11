@@ -23,13 +23,17 @@ on:
           - filebin
           - both
 
+concurrency:
+  group: eevee-ipa-package
+  cancel-in-progress: false
+
 env:
   THEOS: ${{ github.workspace }}/theos
   SWIFTPROTOBUF_VERSION: "1.29.0"
 
 jobs:
   inject:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
       contents: write
@@ -103,6 +107,7 @@ jobs:
           DYLIB_SRC=$(find "$DEB_EXTRACT" -name 'EeveeSpotify.dylib' | head -1)
           BUNDLE_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSpotify.bundle' | head -1)
           FRAMEWORK_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSwiftProtobuf.framework' | head -1)
+          [ -n "$DYLIB_SRC" ] || { echo "::error::EeveeSpotify.dylib not found in the downloaded .deb"; exit 1; }
 
           SPOT_VERSION=$(unzip -p ${{ github.workspace }}/spotify.ipa 'Payload/Spotify.app/Info.plist' \
               | plutil -extract CFBundleShortVersionString raw - 2>/dev/null || echo "unknown")
